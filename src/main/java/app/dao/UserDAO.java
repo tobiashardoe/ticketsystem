@@ -39,6 +39,14 @@ public class UserDAO {
         }
     }
 
+    public List<User> findSupporters() {
+        try (EntityManager em = emf.createEntityManager()) {
+            return em.createQuery("SELECT u FROM User u WHERE u.role = :role ORDER BY u.id", User.class)
+                    .setParameter("role", "SUPPORT")
+                    .getResultList();
+        }
+    }
+
     public User update(User user) {
         EntityManager em = emf.createEntityManager();
         em.getTransaction().begin();

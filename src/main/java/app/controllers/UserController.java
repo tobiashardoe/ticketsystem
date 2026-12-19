@@ -24,6 +24,11 @@ public class UserController {
 
 
 
+    public void getSupporters(Context ctx) {
+        SecurityController.requireStaff(ctx, true);
+        ctx.json(userDAO.findSupporters());
+    }
+
     public void createSupporter(Context ctx) {
         User admin = SecurityController.currentUser(ctx);
 

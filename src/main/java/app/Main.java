@@ -23,7 +23,14 @@ public class Main {
     private static Logger logger = LoggerFactory.getLogger(Main.class);
 
     public static void main(String[] args) {
-        Javalin app = Javalin.create();
+        Javalin app = Javalin.create(config -> {
+            config.bundledPlugins.enableCors(cors -> {
+                cors.addRule(rule -> {
+                    rule.allowHost("http://localhost:5173");
+                    rule.allowHost("https://ticketsystem.tobiashardo.dk");
+                });
+            });
+        });
         configureErrorHandling(app);
         UserDAO userDAO = new UserDAO(HibernateConfig.getEntityManagerFactory());
         String jwtSecret = System.getenv("JWT_SECRET");

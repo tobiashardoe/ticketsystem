@@ -1,7 +1,7 @@
 # TicketSystem – API-dokumentation
 
 API'et bruges til at oprette og behandle supporttickets.
-Her vises alle 12 REST-endpoints, tre uddybede eksempler og tre fejlscenarier.
+Her vises alle 13 REST-endpoints, tre uddybede eksempler og tre fejlscenarier.
 
 Lokal baseadresse: `http://localhost:7070/api`
 Online baseadresse: `https://ticketsystem.tobiashardo.dk/api`
@@ -15,17 +15,20 @@ Online baseadresse: `https://ticketsystem.tobiashardo.dk/api`
 | GET | /tickets | Ingen | Liste af Ticket (4), status 200 | 401 |
 | GET | /tickets/{id} | Ingen | Ticket (4), status 200 | 400, 401, 403, 404 |
 | POST | /tickets | Ticket-input (3) | Ticket (4), status 201 | 400, 401, 403, 503 |
-| PUT | /tickets/{id} | Alle felter i (3) | Ticket (4), status 200 | 400, 401, 403, 404 |
+| PUT | /tickets/{id} | USER/ADMIN: title, description, priority; SUPPORT: status | Ticket (4), status 200 | 400, 401, 403, 404 |
 | DELETE | /tickets/{id} | Ingen | Ingen body, status 204 | 400, 401, 403, 404 |
 | PUT | /tickets/{id}/assign?supporterId={supporterId} | Ingen | Ticket (4) med supporter og status IN_PROGRESS, status 200 | 400, 401, 403, 404 |
 | GET | /tickets/{id}/comments | Ingen | Liste af Comment (5), status 200 | 400, 401, 403, 404 |
 | POST | /tickets/{id}/comments | message; se (5) | Comment (5), status 201 | 400, 401, 403, 404 |
 | POST | /supporters | name, email, password; se (6) | User (6), status 201 | 400, 401, 403, 409 |
+| GET | /supporters | Ingen | Liste af supportere (6), status 200 | 401, 403 |
 | POST | /ip/check | IP-liste (7) | Liste af IP-svar (7), status 200 | 400, 401, 403, 503 |
 
-POST /tickets kræver en indlogget bruger. PUT /tickets/{id}/assign kræver SUPPORT eller ADMIN.
+POST /tickets tillader USER og ADMIN. PUT /tickets/{id}/assign kræver SUPPORT eller ADMIN.
 Alle ticket-endpoints kræver JWT. USER må kun læse, opdatere, slette og kommentere
-egne tickets; SUPPORT/ADMIN må gøre det på alle. POST /supporters kræver ADMIN,
+egne tickets. SUPPORT må læse tickets, ændre deres status, tildele sig selv og
+skrive kommentarer, men må ikke oprette, slette eller redigere ticketindhold.
+ADMIN må håndtere alle tickets og tildele enhver supporter. GET og POST /supporters kræver ADMIN,
 og POST /ip/check kræver SUPPORT eller ADMIN. Registrering og login er offentlige.
 Beskyttede requests skal indeholde headeren:
 
@@ -96,15 +99,21 @@ Bruges til POST /tickets:
 ```
 
 - title og description skal være udfyldt og må ikke kun indeholde mellemrum.
-- status skal være OPEN, IN_PROGRESS eller CLOSED.
+- Nye tickets får altid status OPEN, uanset om status sendes i requesten.
 - priority skal være LOW, MEDIUM eller HIGH.
 - ID genereres automatisk, og opretteren findes gennem JWT.
 
 Før lagring kontrolleres forbindelsens IP med AbuseIPDB.
 Ved succes returneres status 201 Created og ticketen i format (4).
 
-PUT /tickets/{id} bruger samme fire felter og returnerer den opdaterede ticket
-med status 200. Opretter og tildelt supporter ændres ikke gennem dette endpoint.
+For USER og ADMIN kræver PUT /tickets/{id} title, description og priority og returnerer den opdaterede ticket
+med status 200. Udelades status, bevares den eksisterende værdi. Kun SUPPORT og ADMIN
+må ændre status til OPEN, IN_PROGRESS eller CLOSED. En USER, som sender en anden
+status end den gemte, får 403, og ticketen ændres ikke. Opretter og tildelt supporter
+ændres ikke gennem dette endpoint.
+SUPPORT kan nøjes med at sende `{"status":"IN_PROGRESS"}`. Status skal være udfyldt
+og have en tilladt værdi. Titel, beskrivelse og prioritet bevares. Forsøg på at
+ændre disse felter giver 403 uden at gemme ændringer.
 GET /tickets returnerer en liste i formatet `[{...}, {...}]` eller `[]`.
 GET /tickets/{id} returnerer én ticket. DELETE /tickets/{id} returnerer status
 204 uden body ved succes.
@@ -132,6 +141,8 @@ Eksempel på en ny ticket:
 
 Ved PUT /tickets/42/assign?supporterId=2 sendes ingen JSON-body.
 Begge ID'er skal være positive heltal, og modtageren skal have rollen SUPPORT.
+En SUPPORT må kun bruge sit eget bruger-ID som supporterId; ellers returneres 403.
+ADMIN kan tildele en vilkårlig supporter.
 
 Ved succes returneres status 200 OK med samme ticketformat, men status er
 IN_PROGRESS, og assignedTo indeholder supporterens id, name, email og role.
@@ -144,6 +155,18 @@ Svaret indeholder id, message, ticket (4) og author (brugerformatet i (6)).
 Forfatteren findes fra JWT, og ticketen fra URL'en. GET returnerer en liste eller `[]`.
 
 ### (6) Supporter og brugerformat
+
+GET /supporters kræver ADMIN og returnerer kun brugere med rollen SUPPORT,
+sorteret efter ID. Svaret har status 200 og indeholder ikke passwords eller passwordhash.
+Hvis der ikke findes supportere, returneres `[]`.
+
+```json
+[
+  {"id": 2, "name": "Sarah", "email": "sarah@example.com", "role": "SUPPORT"}
+]
+```
+
+Dropdownen kan vise name og bruge id som supporterId ved tildeling af en ticket.
 
 POST /supporters kræver name, email og password og sætter altid rollen SUPPORT.
 Eksempel: `{"name":"Supporter","email":"support@example.com","password":"support-password"}`.
@@ -212,8 +235,10 @@ IP-score mindst 80 giver 403 ved
 oprettelse, et fejlet IP-opslag giver 503, og uventede serverfejl giver 500.
 Ved IP-afvisning eller fejlet opslag gemmes ticketen ikke.
 
-ID'er i sti og query-parametre skal være positive heltal. PUT /tickets/{id} kræver
-alle felter i (3) og ændrer ikke opretter eller tildeling. GET-lister kan være tomme.
+ID'er i sti og query-parametre skal være positive heltal. For USER/ADMIN kræver PUT /tickets/{id}
+title, description og priority og ændrer ikke opretter eller tildeling. Status er
+valgfri og må kun ændres af SUPPORT og ADMIN. SUPPORT sender kun status.
+GET-lister kan være tomme.
 Sletning af en ticket med kommentarer eller attachments kan give 500 på grund af
 databasereferencer; der er ikke automatisk cascading. Uventede serverfejl giver
 `{"message":"Internal server error"}` med status 500.

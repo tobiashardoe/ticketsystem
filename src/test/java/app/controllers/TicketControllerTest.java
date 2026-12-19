@@ -253,7 +253,7 @@ class TicketControllerTest {
                 .header("Authorization", "Bearer " + supportToken)
                     .contentType(ContentType.JSON)
                 .body("""
-                            {"title":"Mine","description":"My problem","status":"IN_PROGRESS","priority":"HIGH"}
+                            {"status":"IN_PROGRESS"}
                             """)
             .when()
                 .put("/tickets/" + ownedTicket.getId())
@@ -289,6 +289,143 @@ class TicketControllerTest {
         }
     }
 
+
+    @Test
+    void newTicketShouldAlwaysStartOpen() {
+        given().spec(requestSpec)
+                .header("Authorization", "Bearer " + token)
+                .body("""
+                        {"title":"Help","description":"Need support","status":"CLOSED","priority":"LOW"}
+                        """)
+        .when().post("/tickets")
+        .then().statusCode(201).body("status", equalTo("OPEN"));
+        assertEquals("OPEN", ticketDAO.findAll().get(0).getStatus());
+    }
+
+    @Test
+    void userShouldEditTicketWithoutSendingStatus() {
+        Ticket ticket = ticketDAO.save(new Ticket("Help", "Need support", "IN_PROGRESS", "LOW", creator));
+        given().spec(requestSpec)
+                .header("Authorization", "Bearer " + token)
+                .body("""
+                        {"title":"Updated","description":"More information","priority":"HIGH"}
+                        """)
+        .when().put("/tickets/" + ticket.getId())
+        .then().statusCode(200)
+                .body("title", equalTo("Updated"))
+                .body("status", equalTo("IN_PROGRESS"));
+        Ticket saved = ticketDAO.findById(ticket.getId());
+        assertEquals("IN_PROGRESS", saved.getStatus());
+        assertEquals("HIGH", saved.getPriority());
+    }
+
+    @Test
+    void userShouldNotChangeTicketStatus() {
+        Ticket ticket = ticketDAO.save(new Ticket("Help", "Need support", "OPEN", "LOW", creator));
+        given().spec(requestSpec)
+                .header("Authorization", "Bearer " + token)
+                .body("""
+                        {"title":"Changed","description":"Changed","status":"CLOSED","priority":"HIGH"}
+                        """)
+        .when().put("/tickets/" + ticket.getId())
+        .then().statusCode(403);
+        Ticket saved = ticketDAO.findById(ticket.getId());
+        assertEquals("OPEN", saved.getStatus());
+        assertEquals("Help", saved.getTitle());
+    }
+
+    @Test
+    void supportAndAdminShouldChangeTicketStatus() {
+        Ticket ticket = ticketDAO.save(new Ticket("Help", "Need support", "OPEN", "LOW", creator));
+        for (String role : new String[]{"SUPPORT", "ADMIN"}) {
+            User staff = userDAO.save(new User(role, role.toLowerCase() + "@example.com", role));
+            String status = "SUPPORT".equals(role) ? "IN_PROGRESS" : "CLOSED";
+            given().spec(requestSpec)
+                    .header("Authorization", "Bearer " + security.createToken(staff))
+                    .body("SUPPORT".equals(role) ? java.util.Map.of("status", status)
+                            : java.util.Map.of("title", "Help", "description", "Need support",
+                                    "status", status, "priority", "LOW"))
+            .when().put("/tickets/" + ticket.getId())
+            .then().statusCode(200).body("status", equalTo(status));
+            assertEquals(status, ticketDAO.findById(ticket.getId()).getStatus());
+            assertEquals("Help", ticketDAO.findById(ticket.getId()).getTitle());
+        }
+    }
+
+    @Test
+    void supporterShouldNotEditTicketContent() {
+        User supporter = userDAO.save(new User("Support", "support@example.com", "SUPPORT"));
+        Ticket ticket = ticketDAO.save(new Ticket("Help", "Need support", "OPEN", "LOW", creator));
+        for (String field : new String[]{"title", "description", "priority"}) {
+            given().spec(requestSpec)
+                    .header("Authorization", "Bearer " + security.createToken(supporter))
+                    .body(java.util.Map.of("status", "CLOSED", field,
+                            "priority".equals(field) ? "HIGH" : "Changed"))
+            .when().put("/tickets/" + ticket.getId())
+            .then().statusCode(403);
+        }
+        Ticket saved = ticketDAO.findById(ticket.getId());
+        assertEquals("Help", saved.getTitle());
+        assertEquals("Need support", saved.getDescription());
+        assertEquals("LOW", saved.getPriority());
+        assertEquals("OPEN", saved.getStatus());
+    }
+
+    @Test
+    void supporterShouldNotAssignAnotherSupporter() {
+        User supporter = userDAO.save(new User("Support", "support@example.com", "SUPPORT"));
+        User other = userDAO.save(new User("Other support", "other-support@example.com", "SUPPORT"));
+        Ticket ticket = ticketDAO.save(new Ticket("Help", "Need support", "OPEN", "LOW", creator));
+        given().spec(requestSpec)
+                .header("Authorization", "Bearer " + security.createToken(supporter))
+                .queryParam("supporterId", other.getId())
+        .when().put("/tickets/" + ticket.getId() + "/assign")
+        .then().statusCode(403);
+        assertNull(ticketDAO.findById(ticket.getId()).getAssignedTo());
+        assertEquals("OPEN", ticketDAO.findById(ticket.getId()).getStatus());
+    }
+
+    @Test
+    void supporterShouldNotDeleteTicketEvenWhenOwner() {
+        User supporter = userDAO.save(new User("Support", "support@example.com", "SUPPORT"));
+        Ticket ticket = ticketDAO.save(new Ticket("Help", "Need support", "OPEN", "LOW", supporter));
+        given().spec(requestSpec)
+                .header("Authorization", "Bearer " + security.createToken(supporter))
+        .when().delete("/tickets/" + ticket.getId())
+        .then().statusCode(403);
+        assertNotNull(ticketDAO.findById(ticket.getId()));
+    }
+
+    @Test
+    void supporterShouldNotCreateTicket() {
+        User supporter = userDAO.save(new User("Support", "support@example.com", "SUPPORT"));
+        given().spec(requestSpec)
+                .header("Authorization", "Bearer " + security.createToken(supporter))
+                .body("""
+                        {"title":"Help","description":"Need support","priority":"LOW"}
+                        """)
+        .when().post("/tickets")
+        .then().statusCode(403);
+        assertTrue(ticketDAO.findAll().isEmpty());
+    }
+
+    @Test
+    void adminShouldStillEditAllTicketFields() {
+        User admin = userDAO.save(new User("Admin", "admin@example.com", "ADMIN"));
+        Ticket ticket = ticketDAO.save(new Ticket("Help", "Need support", "OPEN", "LOW", creator));
+        given().spec(requestSpec)
+                .header("Authorization", "Bearer " + security.createToken(admin))
+                .body("""
+                        {"title":"Updated","description":"Resolved","status":"CLOSED","priority":"HIGH"}
+                        """)
+        .when().put("/tickets/" + ticket.getId())
+        .then().statusCode(200);
+        Ticket saved = ticketDAO.findById(ticket.getId());
+        assertEquals("Updated", saved.getTitle());
+        assertEquals("Resolved", saved.getDescription());
+        assertEquals("HIGH", saved.getPriority());
+        assertEquals("CLOSED", saved.getStatus());
+    }
 
     private String login(String email) {
         return given()

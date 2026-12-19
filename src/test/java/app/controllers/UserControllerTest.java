@@ -86,6 +86,55 @@ class UserControllerTest {
                 .extract().path("token");
     }
 
+    @Test
+    void adminShouldGetOnlySupportersWithoutPasswords() {
+        given().spec(requestSpec)
+                .header("Authorization", "Bearer " + token)
+        .when().get("/supporters")
+        .then().statusCode(200).body("size()", equalTo(0));
+
+        User first = new User("Sarah", "sarah@example.com", "SUPPORT");
+        first.setPassword("support-password");
+        userDAO.save(first);
+        User second = userDAO.save(new User("Michael", "michael@example.com", "SUPPORT"));
+        userDAO.save(new User("Ordinary", "ordinary@example.com", "USER"));
+
+        given().spec(requestSpec)
+                .header("Authorization", "Bearer " + token)
+        .when().get("/supporters")
+        .then().statusCode(200).contentType(ContentType.JSON)
+                .body("size()", equalTo(2))
+                .body("id", contains(first.getId(), second.getId()))
+                .body("name", contains("Sarah", "Michael"))
+                .body("email", contains("sarah@example.com", "michael@example.com"))
+                .body("role", everyItem(equalTo("SUPPORT")))
+                .body("[0]", not(hasKey("passwordHash")))
+                .body("[0]", not(hasKey("password")))
+                .body("[1]", not(hasKey("passwordHash")));
+    }
+
+    @Test
+    void userAndSupportShouldNotGetSupporters() {
+        for (String role : new String[]{"USER", "SUPPORT"}) {
+            User actor = userDAO.save(new User(role, role.toLowerCase() + "@example.com", role));
+            given().spec(requestSpec)
+                    .header("Authorization", "Bearer " + security.createToken(actor))
+            .when().get("/supporters")
+            .then().statusCode(403);
+        }
+    }
+
+    @Test
+    void supporterListShouldRequireValidToken() {
+        given().spec(requestSpec)
+        .when().get("/supporters")
+        .then().statusCode(401);
+        given().spec(requestSpec)
+                .header("Authorization", "Bearer invalid-token")
+        .when().get("/supporters")
+        .then().statusCode(401);
+    }
+
     @AfterAll
     static void stopServer() {
         if (app != null) {

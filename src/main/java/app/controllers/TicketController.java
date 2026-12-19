@@ -66,12 +66,16 @@ public class TicketController {
 
     public void create(Context ctx) {
         User user = SecurityController.currentUser(ctx);
+        if ("SUPPORT".equals(user.getRole())) {
+            throw new ApiException(403, "Supporters cannot create tickets");
+        }
 
         if (user == null) {
             throw new ApiException(404, "User not found");
         }
 
         Ticket input = ctx.bodyValidator(Ticket.class).check(body -> body != null, "Request body is required").get();
+        input.setStatus("OPEN");
         validateTicket(input);
         // Use the connection address, not an IP supplied in the JSON or headers.
         String ipAddress = ctx.req().getRemoteAddr();
@@ -107,6 +111,22 @@ public class TicketController {
 
         SecurityController.requireTicketAccess(ctx, ticket);
         Ticket input = ctx.bodyValidator(Ticket.class).check(body -> body != null, "Request body is required").get();
+        if ("SUPPORT".equals(SecurityController.currentUser(ctx).getRole())) {
+            if ((input.getTitle() != null && !input.getTitle().equals(ticket.getTitle()))
+                    || (input.getDescription() != null && !input.getDescription().equals(ticket.getDescription()))
+                    || (input.getPriority() != null && !input.getPriority().equals(ticket.getPriority()))) {
+                throw new ApiException(403, "Supporters may only change ticket status");
+            }
+            InputValidation.requireChoice(input.getStatus(), "status", "OPEN", "IN_PROGRESS", "CLOSED");
+            input.setTitle(ticket.getTitle());
+            input.setDescription(ticket.getDescription());
+            input.setPriority(ticket.getPriority());
+        }
+        if (input.getStatus() == null) {
+            input.setStatus(ticket.getStatus());
+        } else if (!input.getStatus().equals(ticket.getStatus())) {
+            SecurityController.requireStaff(ctx, false);
+        }
         validateTicket(input);
         ticket.setTitle(input.getTitle());
         ticket.setDescription(input.getDescription());
@@ -121,6 +141,10 @@ public class TicketController {
         SecurityController.requireStaff(ctx, false);
         int ticketId = ctx.pathParamAsClass("id", Integer.class).check(value -> value > 0, "id must be positive").get();
         int supporterId = ctx.queryParamAsClass("supporterId", Integer.class).check(value -> value > 0, "supporterId must be positive").get();
+        User actor = SecurityController.currentUser(ctx);
+        if ("SUPPORT".equals(actor.getRole()) && supporterId != actor.getId()) {
+            throw new ApiException(403, "Supporters may only assign tickets to themselves");
+        }
         Ticket ticket = ticketDAO.findById(ticketId);
         User supporter = userDAO.findById(supporterId);
 
@@ -139,6 +163,9 @@ public class TicketController {
     }
 
     public void delete(Context ctx) {
+        if ("SUPPORT".equals(SecurityController.currentUser(ctx).getRole())) {
+            throw new ApiException(403, "Supporters cannot delete tickets");
+        }
         int id = ctx.pathParamAsClass("id", Integer.class).check(value -> value > 0, "id must be positive").get();
         if (ticketDAO.findById(id) == null) {
             throw new ApiException(404, "Ticket not found");

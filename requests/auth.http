@@ -1,5 +1,5 @@
 @baseUrl = https://ticketsystem.tobiashardo.dk
-@token = indsæt token her
+@token = eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJUaWNrZXRTeXN0ZW0iLCJzdWIiOiIxIiwiZXhwIjoxNzkzNzg5MzkxLCJyb2xlcyI6IlVTRVIiLCJ1c2VybmFtZSI6IjEifQ.HTNX9Rrg_zRybuuAEnUIx65NKe7w-YTp9sq_k-Wq3WI
 ### Opret en demo-bruger (forvent 201; 409 hvis e-mailen findes)
 # Brug kun dette demonstrationspassword til denne bruger.
 POST {{baseUrl}}/api/auth/register

@@ -44,6 +44,9 @@ public class TicketDAO {
         em.getTransaction().begin();
         Ticket ticket = em.find(Ticket.class, id);
         if (ticket != null) {
+            em.createQuery("DELETE FROM Comment c WHERE c.ticket.id = :ticketId")
+                    .setParameter("ticketId", id)
+                    .executeUpdate();
             em.remove(ticket);
         }
         em.getTransaction().commit();

@@ -10,6 +10,7 @@ import io.javalin.Javalin;
 public class Routes {
 
     public static void addUserRoutes(Javalin app, UserController users) {
+        app.get("/api/supporters", users::getSupporters);
         app.post("/api/supporters", users::createSupporter);
     }
 
@@ -32,14 +33,26 @@ public class Routes {
         app.post("/api/auth/register", security::register);
         app.post("/api/auth/login", security::login);
         app.before("/api/*", ctx -> {
+            if ("OPTIONS".equals(ctx.req().getMethod())) {
+                return;
+            }
+
             String path = ctx.path();
+
             if (path.equals("/api/auth/register")
-                    || path.equals("/api/auth/login")) return;
+                    || path.equals("/api/auth/login")) {
+                return;
+            }
+
             security.authenticate(ctx);
+
             if (path.equals("/api/supporters")) {
                 SecurityController.requireStaff(ctx, true);
             }
-            if (path.startsWith("/api/ip/")) SecurityController.requireStaff(ctx, false);
+
+            if (path.startsWith("/api/ip/")) {
+                SecurityController.requireStaff(ctx, false);
+            }
         });
     }
 

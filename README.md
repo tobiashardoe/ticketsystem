@@ -155,17 +155,17 @@ Relationerne er mappet fra ticketen eller kommentaren med ManyToOne.
 
 # API Documentation
 
-API'et har 12 REST-endpoints og én separat WebSocket-forbindelse.
+API'et har 13 REST-endpoints og én separat WebSocket-forbindelse.
 
 Lokal baseadresse: `http://localhost:7070/api`.
 Online baseadresse: `https://ticketsystem.tobiashardo.dk/api`.
 Disse seks endpoints viser login og det centrale forløb fra oprettelse til behandling af en ticket.
 
 Alle undtagen login kræver `Authorization: Bearer <token>`.
-USER arbejder kun med egne tickets. SUPPORT og ADMIN kan behandle alle tickets,
-og tildeling kræver SUPPORT eller ADMIN.
+USER arbejder kun med egne tickets. SUPPORT kan se alle tickets, ændre status,
+tildele sig selv og kommentere. ADMIN kan håndtere alle tickets og tildele supportere.
 
-Se [den fulde API-dokumentation](docs/api.md) for alle 12 endpoints,
+Se [den fulde API-dokumentation](docs/api.md) for alle 13 endpoints,
 JSON-formater, validering, fejleksempler og WebSockets.
 
 ## Example Endpoints
@@ -246,7 +246,13 @@ Request body:
 ```
 
 Response: `200 OK` med den opdaterede ticket i samme format som ved oprettelse.
-Alle fire felter skal sendes. Opretter og tildelt supporter ændres ikke.
+title, description og priority skal sendes. Status er valgfri og bevares, hvis den
+udelades. Kun SUPPORT og ADMIN må ændre status. Eksemplet ovenfor, der også
+ændrer beskrivelsen, kræver ADMIN. En USER må ændre titel, beskrivelse og prioritet på egne tickets.
+SUPPORT sender kun status, f.eks. `{"status":"IN_PROGRESS"}`, og må ikke ændre
+ticketens indhold. SUPPORT må tildele sig selv og skrive kommentarer, men må
+ikke oprette eller slette tickets. ADMIN kan også tildele andre supportere.
+Opretter og tildelt supporter ændres ikke. Nye tickets får altid status OPEN.
 
 ---
 
@@ -257,6 +263,8 @@ PUT /api/tickets/42/assign?supporterId=2
 ```
 
 Ingen request body. Kræver SUPPORT eller ADMIN, og den valgte bruger skal være SUPPORT.
+SUPPORT må kun angive sit eget ID; ADMIN kan vælge enhver supporter.
+ADMIN kan hente valgmulighederne til en dropdown med `GET /api/supporters`.
 
 Response: `200 OK` med ticketen. Status sættes til IN_PROGRESS, og assignedTo
 indeholder den valgte supporters id, name, email og role.
@@ -289,7 +297,7 @@ Response: `204 No Content` uden body.
 - Som bruger vil jeg kunne registrere mig og logge ind, så mine tickets er knyttet til mig.
 - Som bruger vil jeg kunne oprette, se, opdatere og slette mine egne tickets.
 - Som bruger vil jeg kunne læse svar og få besked om ændringer på mine tickets.
-- Som supporter vil jeg kunne se alle tickets, tildele en supporter og svare på henvendelser.
+- Som supporter vil jeg kunne se alle tickets, tildele mig selv, ændre status og svare på henvendelser.
 - Som administrator vil jeg kunne oprette supportere, så de kan behandle tickets.
 
 ---
